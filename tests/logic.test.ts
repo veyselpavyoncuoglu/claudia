@@ -199,6 +199,41 @@ describe('any number of accounts',() => {
 	})
 })
 
+describe('organizations by API key',() => {
+	const KEY = 'sk-ant-api03-' + 'k'.repeat(40)
+	const OAT = 'sk-ant-oat01-' + 'o'.repeat(40)
+
+	test('a signed-in session moved to an org key sends x-api-key and no OAuth beta',async () => {
+		const h = L.accountHeaders({ Authorization: '[redacted]','anthropic-beta': 'claude-code-20250219,oauth-2025-04-20','User-Agent': 'claude-cli/x' },KEY)
+		expect(h).toEqual({ 'x-api-key': KEY,'anthropic-beta': 'claude-code-20250219','user-agent': 'claude-cli/x' })
+		expect(L.accountHeaders({ authorization: 'x','anthropic-beta': 'oauth-2025-04-20' },KEY)['anthropic-beta']).toBe(undefined)
+	})
+
+	test('an API-key session moved to a Claude sign-in gets Bearer and the OAuth beta',async () => {
+		const h = L.accountHeaders({ 'X-Api-Key': '[redacted]','anthropic-beta': 'claude-code-20250219' },OAT)
+		expect(h).toEqual({ authorization: `Bearer ${OAT}`,'anthropic-beta': 'claude-code-20250219,oauth-2025-04-20' })
+		expect(L.accountHeaders({},OAT)['anthropic-beta']).toBe('oauth-2025-04-20')
+	})
+
+	test('per-minute limits become windows the switching reads',async () => {
+		const p = L.parseRateHeaders({
+			'anthropic-ratelimit-requests-limit': '50',
+			'anthropic-ratelimit-requests-remaining': '10',
+			'anthropic-ratelimit-requests-reset': '2026-12-01T10:00:30Z',
+			'anthropic-ratelimit-input-tokens-limit': '40000',
+			'anthropic-ratelimit-input-tokens-remaining': '40000',
+			'anthropic-ratelimit-input-tokens-reset': '2026-12-01T10:00:05Z',
+			'anthropic-ratelimit-output-tokens-limit': 'x',
+		})
+		expect(p.windows).toEqual({ rpm: { util: 80,resetAt: Date.UTC(2026,11,1,10,0,30) },itpm: { util: 0,resetAt: Date.UTC(2026,11,1,10,0,5) } })
+		const u = L.applyReading(undefined,p,200,NOW)
+		expect(L.isAvailable(u,75,NOW)).toBe(false)
+		expect(L.isAvailable(u,75,Date.UTC(2026,11,1,10,0,31))).toBe(true)
+		expect(L.sortWindows(['otpm','7d','rpm','itpm','5h'])).toEqual(['5h','7d','rpm','itpm','otpm'])
+		expect(L.windowLabel('itpm')).toBe('ITPM')
+	})
+})
+
 describe('formatting',() => {
 	test('durations read short',async () => {
 		expect(L.fmtDuration(30_000)).toBe('<1 min')

@@ -341,3 +341,54 @@ test('connecting accounts in the browser, as many as you like',async ($,on) => {
 	expect(await ui.find({ key: 'first-session' })).toBe(undefined)
 	await ui.unmount()
 })
+
+test('an organization connects with its API key, checked before it is saved',async ($,on) => {
+	mock.clock(on)
+	mock.store(on)
+	mock.env(on,{ CLAUDIA_HOME: '/home/me/.claudia' })
+	const files: Record<string,string> = {}
+	const at = (end: string) => Object.entries(files).find(([k]) => k.replace(/\\/g,'/').endsWith(end))?.[1]
+	on('fs.exists',($,e) => ({ value: e.path in files }))
+	on('fs.read',($,e) => (e.path in files ? { value: files[e.path]! } : { deny: 'ENOENT' }))
+	on('fs.write',($,e) => {
+		files[e.path] = e.text
+		return { value: undefined }
+	})
+	on('fs.list',($,e) => {
+		const dir = e.path.replace(/\\/g,'/').replace(/\/+$/,'')
+		const names = Object.keys(files)
+			.map(k => k.replace(/\\/g,'/'))
+			.filter(k => k.startsWith(`${dir}/`))
+			.map(k => ({ name: k.slice(dir.length + 1),kind: 'file' as const,size: 1,mtimeMs: 0,isLink: false }))
+		return { value: names }
+	})
+	on('session.id',() => ({ value: 'sid' }))
+	on('ui.toast',() => ({ value: undefined }))
+	on('ui.invalidate',() => ({ value: undefined }))
+	const GOOD = 'sk-ant-api03-' + 'g'.repeat(40)
+	const checked: Record<string,string>[] = []
+	on('http.fetch',($,e) => {
+		const h = { ...(e.init?.headers ?? {}) } as Record<string,string>
+		checked.push(h)
+		const ok = e.url === 'https://api.anthropic.com/v1/models?limit=1' && h['x-api-key'] === GOOD
+		return { value: { status: ok ? 200 : 401,ok,headers: (ok ? { 'anthropic-organization-id': '1a2b3c4d-0000-4000-8000-000000000000' } : {}) as Record<string,string>,text: ok ? '{"data":[]}' : '{"error":{"message":"invalid x-api-key"}}' } }
+	})
+
+	const ui = await $.ui.mount({ ...PANE,surface: 'terminal' })
+	await ui.input({ key: 'org-0',text: 'sk-ant-api03-' + 'b'.repeat(40) })
+	expect((await ui.find({ type: 'Text',text: /API key was refused \(401\)/ }))?.text).toContain('refused')
+	expect(Object.keys(files).some(k => k.includes('accounts'))).toBe(false)
+	await ui.input({ key: 'org-1',text: 'sk-ant-admin01-' + 'a'.repeat(40) })
+	expect((await ui.find({ type: 'Text',text: /admin key/ }))?.text).toContain('admin key')
+	await ui.input({ key: 'org-2',text: GOOD })
+	expect(checked[checked.length - 1]).toMatchObject({ 'x-api-key': GOOD,'anthropic-version': '2023-06-01' })
+	expect(at('/.claudia/accounts/org-1a2b3c4d.txt')).toBe(`${GOOD}\n`)
+	await ui.input({ key: 'org-3',text: `Team ${GOOD}` })
+	expect(at('/.claudia/accounts/team.txt')).toBe(`${GOOD}\n`)
+	expect((await ui.findAll({ type: 'Text',text: /^api  $/ })).length).toBe(2)
+	expect((await ui.findAll({ type: 'Input' })).find(x => x.key === 'org-4')?.props.label).toBe('Anthropic API key ')
+	expect(isOn(await ui.find({ key: 'first-org-1a2b3c4d' }))).toBe(true)
+	await ui.press({ key: 'first-team' })
+	expect(isOn(await ui.find({ key: 'first-team' }))).toBe(true)
+	await ui.unmount()
+})

@@ -1,6 +1,6 @@
 {
   "name": "claudia",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Claude account switching, an Anthropic API key or any provider and relay (OpenAI, Responses/Codex, Gemini, Anthropic-compatible), a live system prompt editor and lazy mode.",
   "author": { "name": "Nems1337" },
   "types": "./types/index.d.ts"

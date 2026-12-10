@@ -351,7 +351,8 @@ function accountViews(now: number): ClaudiaAccountView[] {
 				})
 			: []
 		const free = L.freeAt(u,s.threshold,now)
-		return { id,label: L.label(id),hasToken,state,windows,freeAt: Number.isFinite(free) ? free : -1,updatedAt: u?.updatedAt ?? 0 }
+		const kind = id === L.BASE ? 'login' : L.isApiKey(rt.tokens[id] ?? '') ? 'org' : 'plan'
+		return { id,label: L.label(id),kind,hasToken,state,windows,freeAt: Number.isFinite(free) ? free : -1,updatedAt: u?.updatedAt ?? 0 }
 	})
 }
 
@@ -477,16 +478,6 @@ function recordReading($: EngineInterface,id: string,res: Resp) {
 	schedulePublish($)
 }
 
-function headersFor(original: Record<string,string>,token: string): Record<string,string> {
-	const out: Record<string,string> = {}
-	for (const [k,v] of Object.entries(original)) {
-		if (k.toLowerCase() === 'authorization') continue
-		out[k] = v
-	}
-	out['authorization'] = `Bearer ${token}`
-	return out
-}
-
 function asResp(r: unknown): Resp | null {
 	if (r === null || typeof r !== 'object') return null
 	const box = r as { value?: unknown }
@@ -509,7 +500,7 @@ function noteActive($: EngineInterface,kind: 'heavy' | 'light',id: string) {
 function markBadToken($: EngineInterface,id: string) {
 	rt.usage[id] = { ...(rt.usage[id] ?? L.emptyUsage()),badToken: true,updatedAt: Date.now() }
 	rt.dirty = true
-	event($,`${L.label(id)} token was refused (401). Get a new one: claude setup-token`,true)
+	event($,L.isApiKey(rt.tokens[id] ?? '') ? `${L.label(id)} API key was refused (401). Paste a new one on the Accounts page.` : `${L.label(id)} token was refused (401). Connect it again on the Accounts page.`,true)
 	schedulePersist($)
 }
 
@@ -888,9 +879,27 @@ async function addToken($: EngineInterface,text: string) {
 	await ready($)
 	rt.addSeq++
 	const t = L.parseTokenLine(text)
-	if (!t) event($,'That is not a Claude token (sk-ant-oat01-…). Connect an account, or run claude setup-token.',false)
+	if (!t) event($,'That is not a Claude token or API key (sk-ant-…).',false)
+	else if (t.token.startsWith('sk-ant-admin')) event($,'An admin key cannot send requests: use a normal API key (sk-ant-api03-…).',false)
+	else if (L.isApiKey(t.token)) await connectOrg($,t.name,t.token)
 	else event($,`Connected ${L.label(await saveAccount($,t.name,t.token))}.`,false)
 	await publish($)
+}
+
+/** An organization's API key, checked with a free request before it is saved, named after the organization when none is given. */
+async function connectOrg($: EngineInterface,name: string,key: string) {
+	try {
+		const r = await $.http.fetch('https://api.anthropic.com/v1/models?limit=1',{ headers: { 'x-api-key': key,'anthropic-version': '2023-06-01',accept: 'application/json' },timeoutMs: 20_000 })
+		if (!r.ok) {
+			event($,r.status === 401 || r.status === 403 ? `That API key was refused (${r.status}).` : `Could not check the key (${r.status}): ${P.errMessage(r.text).slice(0,120)}`,true)
+			return
+		}
+		const org = r.headers['anthropic-organization-id'] ?? ''
+		const id = await saveAccount($,name || (org ? `org-${org.slice(0,8)}` : 'org'),key)
+		event($,`Connected organization ${L.label(id)}. It sends with its API key and is billed to the organization.`,true)
+	} catch (err) {
+		event($,`Could not check the key: ${errText(err)}`,true)
+	}
 }
 
 async function removeAccount($: EngineInterface,id: string) {
@@ -1315,7 +1324,7 @@ async function routeRequest(
 ): Promise<unknown> {
 	const s = rt.settings
 	const original = e.init?.headers ?? {}
-	const hasAuth = Object.keys(original).some(k => k.toLowerCase() === 'authorization')
+	const hasAuth = Object.keys(original).some(k => /^(authorization|x-api-key)$/i.test(k))
 	const accounts = routable()
 
 	// Nothing to route: the session's own login. Still read its usage.
@@ -1337,7 +1346,7 @@ async function routeRequest(
 	const sendOn = async (target: string) => {
 		tried.add(target)
 		const token = rt.tokens[target]
-		const r = await send(token ? headersFor(original,token) : null)
+		const r = await send(token ? L.accountHeaders(original,token) : null)
 		return { r,res: asResp(r) }
 	}
 

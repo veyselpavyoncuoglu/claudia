@@ -85,7 +85,7 @@ const STATE: Record<string,{ text: string; tone: string }> = {
 	limited: { text: 'limited',tone: C.err },
 	'bad-token': { text: 'bad token',tone: C.err },
 	'no-token': { text: 'no token',tone: C.dim },
-	unknown: { text: 'waiting for a reply',tone: C.dim },
+	unknown: { text: 'no reading yet',tone: C.dim },
 }
 
 const LAZY_TEXT: Record<string,string> = {
@@ -279,6 +279,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 					<Text color={isActive ? C.text : C.dim} bold>
 						{cut(a.label,16).padEnd(17)}
 					</Text>
+					<Text color={a.kind === 'org' ? C.blue : a.kind === 'plan' ? C.accent : C.dim}>{(a.kind === 'org' ? 'api' : a.kind === 'plan' ? 'plan' : '').padEnd(5)}</Text>
 					<Text color={state.tone}>● {state.text.padEnd(20)}</Text>
 					<Box flexGrow={1}>
 						<Text color={C.dim}>
@@ -337,6 +338,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 					]
 				: [
 						setting('connect','c','Connect a Claude account',dim('opens the browser, like /login'),act.connectAccount),
+						field('org','Anthropic API key','','sk-ant-api03-…  or  name sk-ant-api03-…  · billed to its organization',act.addToken),
 						field('tok','Or paste a token','','sk-ant-oat01-…  or  name sk-ant-oat01-…',act.addToken),
 						setting('setup','w','Run claude setup-token',dim('in a new terminal window, then paste its token'),act.setupTokenWindow),
 						setting('tokens','8','Read the token files',dim(`${view.dir}/accounts`),act.reloadTokens),

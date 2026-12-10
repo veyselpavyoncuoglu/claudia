@@ -3,6 +3,8 @@ export type ClaudiaWindowView = { name: string; util: number; resetAt: number }
 export type ClaudiaAccountView = {
 	id: string
 	label: string
+	/** plan: a Claude sign-in · org: an organization's API key · login: Claude Code's own */
+	kind: 'plan' | 'org' | 'login'
 	hasToken: boolean
 	/** ready | full | limited | bad-token | no-token | unknown */
 	state: string

@@ -111,6 +111,7 @@ Shown for OpenRouter, DeepSeek, Moonshot, SiliconFlow, one-api / new-api style r
 Connect as many Claude accounts as you like on the Accounts page (`a`):
 
 - **Connect a Claude account** (`c`, or `/claudia login`): the browser opens Claude's sign-in, the same one `claude setup-token` uses. Authorize, copy the code the page shows, paste it into **Code**. The account is saved under its email name.
+- **Anthropic API key**: an organization's `sk-ant-api03-…` key (or `name sk-ant-api03-…`). It is checked with a free request first, sent as `x-api-key`, billed to that organization, and its per-minute limits (RPM, ITPM, OTPM) become its meters and switching points. Admin keys can't send requests and are refused.
 - **Or paste a token**: `sk-ant-oat01-…`, or `name sk-ant-oat01-…` to name it.
 - **Run claude setup-token** (`w`): the official command in a new terminal window, if the browser sign-in can't finish.
 

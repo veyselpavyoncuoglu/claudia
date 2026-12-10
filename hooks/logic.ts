@@ -128,6 +128,32 @@ export function parseTokenLine(text: string): { name: string; token: string } | 
 	return { name: accountId(name),token }
 }
 
+/** An organization's API key, sent as x-api-key, rather than a Claude sign-in token. */
+export const isApiKey = (token: string) => token.startsWith('sk-ant-api')
+
+/**
+ * The headers of a request moved to an account: the session's credential swapped for the account's,
+ * and the OAuth beta only with a sign-in token, whichever way the session itself signs in.
+ */
+export function accountHeaders(original: Record<string,string>,token: string): Record<string,string> {
+	const out: Record<string,string> = {}
+	for (const [k,v] of Object.entries(original)) {
+		const key = k.toLowerCase()
+		if (key !== 'authorization' && key !== 'x-api-key') out[key] = v
+	}
+	const api = isApiKey(token)
+	if (api) out['x-api-key'] = token
+	else out['authorization'] = `Bearer ${token}`
+	const betas = (out['anthropic-beta'] ?? '')
+		.split(',')
+		.map(b => b.trim())
+		.filter(b => b && !b.startsWith('oauth-'))
+	if (!api) betas.push('oauth-2025-04-20')
+	if (betas.length) out['anthropic-beta'] = betas.join(',')
+	else delete out['anthropic-beta']
+	return out
+}
+
 export const clamp = (n: number,lo: number,hi: number) => Math.min(hi,Math.max(lo,n))
 
 /** Pull a token out of a file's text: the first `sk-ant-...` run, BOM and spaces ignored. */
@@ -143,6 +169,8 @@ export type ParsedLimits = {
 	/** ms epoch of the unified reset, 0 if none */
 	resetAt: number
 }
+
+const API_LIMITS = [['rpm','requests'],['itpm','input-tokens'],['otpm','output-tokens']] as const
 
 const UTIL_RE = /^anthropic-ratelimit-unified-([a-z0-9_]+)-utilization$/
 
@@ -161,6 +189,14 @@ export function parseRateHeaders(headers: Record<string,string>): ParsedLimits {
 		let util = round1(frac * 100)
 		if (status === 'rejected') util = Math.max(util,100)
 		windows[name] = { util,resetAt: Number.isFinite(resetSec) ? resetSec * 1000 : 0 }
+	}
+	// an API key's organization reports per-minute limits instead: requests, input and output tokens
+	for (const [name,head] of API_LIMITS) {
+		const limit = Number.parseFloat(headers[`anthropic-ratelimit-${head}-limit`] ?? '')
+		const left = Number.parseFloat(headers[`anthropic-ratelimit-${head}-remaining`] ?? '')
+		if (!Number.isFinite(limit) || !Number.isFinite(left) || limit <= 0) continue
+		const at = Date.parse(headers[`anthropic-ratelimit-${head}-reset`] ?? '')
+		windows[name] = { util: round1(clamp(((limit - left) / limit) * 100,0,100)),resetAt: Number.isFinite(at) ? at : 0 }
 	}
 	const unifiedReset = Number.parseFloat(headers['anthropic-ratelimit-unified-reset'] ?? '')
 	return {
@@ -300,11 +336,12 @@ export function fmtClock(ms: number,now: number): string {
 }
 
 /** Window names as the menu shows them. */
-export const windowLabel = (name: string) => name.replace(/_/g,' ')
+export const windowLabel = (name: string) => (/^(rpm|itpm|otpm)$/.test(name) ? name.toUpperCase() : name.replace(/_/g,' '))
 
 /** Sort windows 5h, 7d, then the rest. */
 export function sortWindows(names: string[]): string[] {
-	const rank = (n: string) => (n === '5h' ? 0 : n === '7d' ? 1 : 2)
+	const order = ['5h','7d','rpm','itpm','otpm']
+	const rank = (n: string) => (order.includes(n) ? order.indexOf(n) : order.length)
 	return [...names].sort((a,b) => rank(a) - rank(b) || a.localeCompare(b))
 }
 
