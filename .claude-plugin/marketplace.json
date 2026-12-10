@@ -1,0 +1,6 @@
+{
+  "name": "claudia",
+  "description": "Claudia for Claude Code: any number of Claude accounts, any model provider, a live system prompt editor and lazy mode.",
+  "owner": { "name": "Nems1337" },
+  "plugins": [{ "name": "claudia", "source": "./", "description": "Claude accounts, any model provider, a live system prompt and lazy mode." }]
+}

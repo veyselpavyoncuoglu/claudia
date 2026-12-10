@@ -1,0 +1,18 @@
+# Keys, tokens and personal data never go in the repo
+.claudia/
+accounts/
+providers.json
+system-prompt.md
+*.token
+*.key
+.env
+.env.*
+.credentials.json
+
+# Type files Claude Code writes (made again on every machine)
+.claude-plugin/types/
+
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
