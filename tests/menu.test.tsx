@@ -439,6 +439,10 @@ test('accounts are renamed in place: file, order and primary go with them',async
 	const buttons = await ui.findAll({ type: 'Button' })
 	expect(buttons.filter(b => 'hotkey' in b.props).map(b => b.key)).toEqual([])
 	expect(buttons.filter(b => 'autoFocus' in b.props).map(b => b.key)).toEqual(['tab-accounts'])
+	// pills are cards: the focus bars them instead of inverting a filled one to black
+	const pills = buttons.filter(b => /^(tab|mode|first|th)-/.test(b.key ?? ''))
+	expect(pills.length).toBe(16)
+	expect(pills.filter(b => !JSON.stringify(b.children).includes('"type":"Box"')).map(b => b.key)).toEqual([])
 
 	await ui.press({ key: 'ren-work' })
 	const field = (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('rename-work-'))!

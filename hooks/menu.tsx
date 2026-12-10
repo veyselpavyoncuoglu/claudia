@@ -167,9 +167,13 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 		</Text>
 	)
 
+	// a card Button: the focus and the pointer draw a bar in its left column instead of inverting
+	// it, so a filled pill keeps its color when focused
 	const pill = (key: string,label: string,on: boolean,onPress: () => Promise<void>,tone: string = C.accent,focus = false) => (
-		<Button key={key} plain {...(focus ? { autoFocus: true as const } : {})} onPress={onPress}>
-			<Text {...(on ? { backgroundColor: tone,color: C.inverse,bold: true } : { color: C.dim })}>{` ${label} `}</Text>
+		<Button key={key} label={label} plain {...(focus ? { autoFocus: true as const } : {})} onPress={onPress}>
+			<Box>
+				<Text {...(on ? { backgroundColor: tone,color: C.inverse,bold: true } : { color: C.dim })}>{` ${label} `}</Text>
+			</Box>
 		</Button>
 	)
 
@@ -177,7 +181,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 	const pillKey = (name: string,v: string) => `${name}-${v || 'auto'}`
 
 	const pills = (name: string,options: readonly Opt[],cur: string,pick: (v: string) => Promise<void>) => (
-		<Box flexDirection="row" flexWrap="wrap" columnGap={1}>
+		<Box flexDirection="row" flexWrap="wrap">
 			{options.map(o => pill(pillKey(name,o.value),o.label ?? o.value,o.value === cur,() => pick(o.value)))}
 		</Box>
 	)
@@ -285,7 +289,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 
 	stops(TABS.map(([key]) => `tab-${key}`))
 	const tabs = (
-		<Box flexDirection="row" flexWrap="wrap" columnGap={1} paddingX={1}>
+		<Box flexDirection="row" flexWrap="wrap" paddingX={1}>
 			{TABS.map(([key,name]) => pill(`tab-${key}`,name,view.page === key,act.page(key),C.accent,view.page === key))}
 		</Box>
 	)
@@ -647,7 +651,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 			dim(''),
 			[
 				(stops(['lv-off','lv-lite','lv-full','lv-ultra']),null),
-				<Box flexDirection="row" flexWrap="wrap" columnGap={2}>
+				<Box flexDirection="row" flexWrap="wrap" columnGap={1}>
 					{pill('lv-off','off',s.lazy === 'off',() => act.setLazy('off'),C.dim)}
 					{pill('lv-lite','lite',s.lazy === 'lite',() => act.setLazy('lite'))}
 					{pill('lv-full','full',s.lazy === 'full',() => act.setLazy('full'))}

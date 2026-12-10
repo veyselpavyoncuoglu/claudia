@@ -115,8 +115,11 @@ export function renderBand($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 			{divider}
 			<Box flexDirection="row">
 				{LEVELS.map(lv => (
-					<Button key={`band-${lv}`} plain onPress={() => act.setLazy(lv)}>
-						<Text {...(lv === s.lazy ? { backgroundColor: lv === 'off' ? C.dim : C.accent,color: C.inverse,bold: true } : { color: C.dim })}>{` ${lv} `}</Text>
+					// a card: focused or pointed at, it gets a bar beside it rather than inverted to black
+					<Button key={`band-${lv}`} label={lv} plain onPress={() => act.setLazy(lv)}>
+						<Box>
+							<Text {...(lv === s.lazy ? { backgroundColor: lv === 'off' ? C.dim : C.accent,color: C.inverse,bold: true } : { color: C.dim })}>{` ${lv} `}</Text>
+						</Box>
 					</Button>
 				))}
 			</Box>
