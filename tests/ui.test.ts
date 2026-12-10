@@ -33,6 +33,21 @@ describe('drawing',() => {
 		expect(U.ago(1,7_200_000,() => '09:00')).toBe('09:00')
 		expect(U.cut('openrouter-extra',8)).toBe('openrou…')
 	})
+
+	test('the arrows walk rows and columns, the tabs wrap and are entered on the open one',async () => {
+		const rows = [['tab-a','tab-b','tab-c'],['mode','mode-x','mode-y'],['ren-w','rm-w'],['fire']]
+		expect(U.navStep(rows,'mode','right','tab-b')).toBe('mode-x')
+		expect(U.navStep(rows,'mode-y','right','tab-b')).toBe(null)
+		expect(U.navStep(rows,'mode','left','tab-b')).toBe(null)
+		expect(U.navStep(rows,'tab-c','right','tab-c')).toBe('tab-a')
+		expect(U.navStep(rows,'tab-a','left','tab-a')).toBe('tab-c')
+		expect(U.navStep(rows,'mode-y','down','tab-b')).toBe('rm-w')
+		expect(U.navStep(rows,'rm-w','down','tab-b')).toBe('fire')
+		expect(U.navStep(rows,'mode-x','up','tab-b')).toBe('tab-b')
+		expect(U.navStep(rows,'tab-b','up','tab-b')).toBe(null)
+		expect(U.navStep(rows,'fire','down','tab-b')).toBe(null)
+		expect(U.navStep(rows,'gone','down','tab-b')).toBe(null)
+	})
 })
 
 describe('browser sign-in',() => {

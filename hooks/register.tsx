@@ -3,11 +3,12 @@ import type { EngineInterface,HttpResponse,Register } from 'claude-code'
 
 import type { ClaudiaAccountView,ClaudiaPage,ClaudiaProvView,ClaudiaSectionView,ClaudiaView } from '../types'
 import * as L from './logic'
-import { MENU_ID,renderMenu,type MenuActions } from './menu'
+import { MENU_ID,NAV,renderMenu,type MenuActions } from './menu'
 import * as Q from './prompt'
 import * as O from './oauth'
 import * as P from './providers'
 import { renderBand,renderStatusLine } from './status'
+import { navStep } from './ui'
 
 const COMMAND = 'claudia'
 const LIGHT_AGENT = 'light'
@@ -105,6 +106,8 @@ type Runtime = {
 	login: O.Pending | null
 	/** the account whose name is being edited */
 	renaming: string | null
+	/** the key holding the menu's focus ring, as ui.focus last said */
+	focus: string | null
 	turnStart: number
 	turns: number
 	busyMs: number
@@ -152,6 +155,7 @@ const rt: Runtime = {
 	secs: [],
 	login: null,
 	renaming: null,
+	focus: null,
 	turnStart: 0,
 	turns: 0,
 	busyMs: 0,
@@ -437,6 +441,19 @@ function buildView(now: number): ClaudiaView {
 async function publish($: EngineInterface) {
 	const view = buildView(Date.now())
 	await update($,VIEW,() => view)
+	// a field is drawn under a new key once it is cleared: the focus follows it there
+	const k = rt.focus
+	const m = k?.match(/^(.*)-(\d+)$/)
+	if (k && m && !NAV.btns.has(k) && NAV.rows.some(r => r.includes(k)) && Number(m[2]) !== rt.addSeq) focusOn($,`${m[1]}-${rt.addSeq}`)
+}
+
+/** Moves the menu's focus ring and scrolls to it; an element the next drawing brings is waited for. */
+function focusOn($: EngineInterface,key: string) {
+	rt.focus = key
+	void $.ui
+		.focus({ requestId: MENU_ID,key })
+		.then(r => (r.deny ? undefined : $.ui.scroll({ in: MENU_ID,to: { key } })))
+		.catch(() => undefined)
 }
 
 function schedulePublish($: EngineInterface) {
@@ -915,6 +932,7 @@ async function renameAccount($: EngineInterface,old: string,text: string) {
 	const token = rt.tokens[old]
 	if (!token || !id || id === old) {
 		rt.renaming = null
+		focusOn($,`ren-${old}`)
 		return publish($)
 	}
 	if (rt.tokens[id] !== undefined || id === L.BASE) {
@@ -939,6 +957,7 @@ async function renameAccount($: EngineInterface,old: string,text: string) {
 	if (rt.active === old) rt.active = id
 	if (rt.lightActive === old) rt.lightActive = id
 	rt.renaming = null
+	focusOn($,`ren-${id}`)
 	await loadTokens($)
 	await changeSettings($,s => void (s.order = (s.order.includes(old) ? s.order : accounts()).map(swap)),`Renamed ${L.label(old)} to ${L.label(id)}.`)
 }
@@ -971,6 +990,7 @@ async function connectAccount($: EngineInterface) {
 	const ok = await openUrl($,rt.login.url)
 	event($,ok ? 'Authorize in the browser, then paste the code it shows.' : 'Open the link below, authorize, then paste the code it shows.',false)
 	await publish($)
+	focusOn($,`code-${rt.addSeq}`)
 }
 
 async function finishConnect($: EngineInterface,text: string) {
@@ -990,6 +1010,7 @@ async function finishConnect($: EngineInterface,text: string) {
 		const got = r.ok ? O.readToken(r.text) : null
 		if (!got) throw new Error(r.ok ? 'no token in the answer' : `${r.status} ${P.errMessage(r.text)}`)
 		rt.login = null
+		focusOn($,'connect')
 		const id = await saveAccount($,got.email,got.token)
 		event($,`Connected ${L.label(id)}${got.email ? ` (${got.email})` : ''}.`,true)
 	} catch (err) {
@@ -1278,12 +1299,14 @@ function makeActions($: EngineInterface): MenuActions {
 			rt.renaming = rt.renaming === id ? null : id
 			rt.addSeq++
 			await publish($)
+			if (rt.renaming) focusOn($,`rename-${id}-${rt.addSeq}`)
 		},
 		renameAccount: (id: string,text: string) => renameAccount($,id,text),
 		connectAccount: () => connectAccount($),
 		finishConnect: (text: string) => finishConnect($,text),
 		cancelConnect: async () => {
 			rt.login = null
+			focusOn($,'connect')
 			event($,'Sign-in cancelled.',false)
 			await publish($)
 		},
@@ -1476,6 +1499,7 @@ async function runCommand($: EngineInterface,args: string) {
 		rt.page = 'accounts'
 		await publish($)
 		await $.ui.open({ id: MENU_ID,title: 'Claudia',focus: true,closeOnEscape: true,rows: 40 })
+		focusOn($,`code-${rt.addSeq}`)
 		return display(`Authorize in the browser, then paste the code into the Claudia panel. Link: ${rt.login?.url ?? ''}`)
 	}
 	if (arg === 'mode') {
@@ -1612,6 +1636,25 @@ export const register: Register = on => {
 		const view = await read($,VIEW)
 		return renderMenu($,e,view,makeActions($))
 	})
+
+	// the ring's place, for the arrows below: a click, Tab, the engine's arrows or our own moves
+	on('ui.focus',{ component: 'Pane',requestId: MENU_ID },async ($,e,next) => {
+		const r = await next(e)
+		if (!r.deny) rt.focus = e.element ?? null
+		return r
+	}).catch(($,e,next) => next(e))
+
+	// the engine walks a pane with up and down alone: on our buttons the arrows walk rows and
+	// columns, and left or right on the tabs opens the next one; fields and dropdowns keep their keys
+	on('ui.key',{ component: 'Pane',requestId: MENU_ID,key: ['left','right','up','down'] },async ($,e,next) => {
+		const cur = rt.focus
+		if (e.ctrl || e.shift || e.meta || !cur || !NAV.btns.has(cur)) return next(e)
+		const to = navStep(NAV.rows,cur,e.key,`tab-${rt.page}`)
+		if (!to) return next(e)
+		focusOn($,to)
+		if (to.startsWith('tab-') && (e.key === 'left' || e.key === 'right')) void makeActions($).page(to.slice(4) as ClaudiaPage)().catch(() => undefined)
+		return {}
+	}).catch(($,e,next) => next(e))
 
 	on('ui.render',{ component: 'StatusLine' },async ($,e,next) => {
 		const view = await read($,VIEW)

@@ -29,7 +29,7 @@ Updates: `/plugin marketplace update claudia`, then `/reload-plugins`.
 
 ## Commands
 
-- `/claudia`: the panel, where every option lives. `a` Accounts, `p` Providers, `s` System prompt, `l` Lazy mode, `g` General. Letters and digits act, the page scrolls, Esc closes.
+- `/claudia`: the panel, where every option lives, in five tabs: Accounts, Providers, System prompt, Lazy mode, General. Use the arrow keys or the mouse: Up and Down move between rows, Left and Right move along a row, and on the tab row they open the next tab as you go. Enter or a click acts, and Esc closes.
 - `/claudia status`: everything as text.
 - `/claudia login`: connect another Claude account in the browser.
 - `/claudia provider <id>`: send every model request to that provider. `/claudia provider off`: back to the Claude accounts.
@@ -40,7 +40,7 @@ Updates: `/plugin marketplace update claudia`, then `/reload-plugins`.
 
 ## Providers
 
-Open `/claudia` and press `p`. Pick a provider from the catalog (71 of them in three dropdowns: model makers, routers and clouds, local and custom): Claudia fills in the format, address and key header, then you paste the key and the models are fetched. Or paste into **Or paste** and press Enter:
+Open `/claudia` and go to **Providers**. Pick a provider from the catalog (71 of them in three dropdowns: model makers, routers and clouds, local and custom): Claudia fills in the format, address and key header, then you paste the key and the models are fetched. Or paste into **Or paste** and press Enter:
 
 | You paste | You get |
 |---|---|
@@ -52,16 +52,16 @@ Open `/claudia` and press `p`. Pick a provider from the catalog (71 of them in t
 | `https://host/path key` | anything else; the format is guessed from the address |
 | `http://localhost:11434/v1` | a local server with no key (Ollama, LM Studio, vLLM) |
 
-Claudia then fetches the model list. Pick the **Main model** and optionally a **Small model** for Claude Code's quick haiku requests from their dropdowns (type part of a name to narrow long lists), press `y` to send one tiny test request, then choose the provider under **Send requests to** (or press `u`). Everything Claude Code sends to the model now goes there; pick **Claude accounts** to go back. The **API endpoint** field overrides the request address, and the line under it shows exactly where requests go.
+Claudia then fetches the model list. Pick the **Main model** and optionally a **Small model** for Claude Code's quick haiku requests from their dropdowns (type part of a name to narrow long lists), press **Test the connection** to send one tiny test request, then choose the provider under **Send requests to** (or press **Send requests here**). Everything Claude Code sends to the model now goes there; pick **Claude accounts** to go back. The **API endpoint** field overrides the request address, and the line under it shows exactly where requests go.
 
 Per provider, in the menu:
 
-- `t` **Format**: `anthropic`, `openai` (Chat Completions), `responses` (OpenAI Responses), `gemini`.
-- `k` **Key header**: `bearer`, `x-api-key`, `api-key` (Azure), `x-goog-api-key`, `none`.
-- `r` **Mimic client**: `none`, `claude-code`, `codex` (Codex CLI's headers and request body: `originator`, `session-id`, `store: false`, streaming, system prompt as a developer message), `openai-js` (the OpenAI Node SDK's headers).
+- **Format**: `anthropic`, `openai` (Chat Completions), `responses` (OpenAI Responses), `gemini`.
+- **Key header**: `bearer`, `x-api-key`, `api-key` (Azure), `x-goog-api-key`, `none`.
+- **Look like**: `none`, `claude-code`, `codex` (Codex CLI's headers and request body: `originator`, `session-id`, `store: false`, streaming, system prompt as a developer message), `openai-js` (the OpenAI Node SDK's headers).
 - **User-Agent**: your own, over the mimic's.
 - **Max tokens**: a cap on `max_tokens`. Claude Code asks for up to 128000, which many providers refuse; set their limit here.
-- `f` fetch models, `b` refresh balance, `x` remove, `e` open `providers.json`.
+- **Fetch models**, **Refresh balance**, **Remove provider**, **Open providers.json**.
 
 ### providers.json
 
@@ -108,12 +108,12 @@ Shown for OpenRouter, DeepSeek, Moonshot, SiliconFlow, one-api / new-api style r
 
 ## Claude accounts
 
-Connect as many Claude accounts as you like on the Accounts page (`a`):
+Connect as many Claude accounts as you like on the **Accounts** tab:
 
-- **Connect a Claude account** (`c`, or `/claudia login`): the browser opens Claude's sign-in, the same one `claude setup-token` uses. Authorize, copy the code the page shows, paste it into **Code**. The account is saved under its email name.
+- **Connect a Claude account** (or `/claudia login`): the browser opens Claude's sign-in, the same one `claude setup-token` uses. Authorize, copy the code the page shows, paste it into **Code**. The account is saved under its email name.
 - **Anthropic API key**: an organization's `sk-ant-api03-…` key (or `name sk-ant-api03-…`). It is checked with a free request first, sent as `x-api-key`, billed to that organization, and its per-minute limits (RPM, ITPM, OTPM) become its meters and switching points. Admin keys can't send requests and are refused.
 - **Or paste a token**: `sk-ant-oat01-…`, or `name sk-ant-oat01-…` to name it.
-- **Run claude setup-token** (`w`): the official command in a new terminal window, if the browser sign-in can't finish.
+- **Run claude setup-token**: the official command in a new terminal window, if the browser sign-in can't finish.
 
 Tokens live in `~/.claudia/accounts/<name>.txt`, one per account (older `~/.claudia/ultra.txt` and `pro.txt` are still read). **Primary account** lists only connected accounts. `✎ rename` gives an account a new name (its file, place in the order and readings go with it), `✕ remove` disconnects it.
 
@@ -125,15 +125,15 @@ Tokens live in `~/.claudia/accounts/<name>.txt`, one per account (older `~/.clau
 
 ## System prompt
 
-On the **System prompt** page (`s`): `d` turns the edited prompt on and writes `~/.claudia/system-prompt.md` the first time, `o` opens it, `y` exports it again (the old file becomes `.bak`). The page also lists every section Claude Code sends: press one to stop or start sending it (works with or without the file), `c` sends them all again.
+On the **System prompt** tab: **Send the edited file** turns the edited prompt on and writes `~/.claudia/system-prompt.md` the first time, **Open the file** opens it, **Export again** exports it again (the old file becomes `.bak`). The tab also lists every section Claude Code sends: press one to stop or start sending it (works with or without the file), **Send every section** sends them all again.
 
 Every section of the prompt sits under a marker line. Change a section and it goes with your text on every request; sections you leave alone stay live (date, git status, tools). Delete a section with its marker and it is not sent. Add your own with `<!-- claudia:section id=my-rules scope=session -->`. Remove every marker and the file alone becomes the system prompt. A save takes effect on the next request.
 
 ## Lazy mode
 
-On by default at `full`. Pick the level on the **Lazy mode** page (`1` off, `2` lite, `3` full, `4` ultra), on the band above the prompt, or with `/claudia mode <level>`; saying "normal mode" alone turns it off. The rules ride in the system prompt and in every subagent's task (`v` toggles that), and the first message carries a short map of the repo's top-level definitions so existing code gets reused (`m` toggles that). The page starts the skills (`r` Review, `t` Audit, `d` Debt, `h` Help) and shows this session's cost, context, turns and agent time (`c` copies them).
+On by default at `full`. Pick the level on the **Lazy mode** tab (off, lite, full, ultra), on the band above the prompt, or with `/claudia mode <level>`; saying "normal mode" alone turns it off. The rules ride in the system prompt and in every subagent's task (**Rules for subagents**), and the first message carries a short map of the repo's top-level definitions so existing code gets reused (**Codebase map**). The tab starts the skills (Review, Audit, Debt, Help) and shows this session's cost, context, turns and agent time (**Copy as Markdown** copies them).
 
-The band above the prompt shows the level buttons, the session's figures and Review / Audit / Claudia buttons. Hide it, the status line row or toasts on the **General** page (`g`).
+The band above the prompt shows the level buttons, the session's figures and Review / Audit / Claudia buttons. Hide it, the status line row or toasts on the **General** tab.
 
 ## Files
 

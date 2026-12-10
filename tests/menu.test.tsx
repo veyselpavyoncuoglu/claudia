@@ -435,6 +435,11 @@ test('accounts are renamed in place: file, order and primary go with them',async
 	await ui.press({ key: 'first-work' })
 	expect(isOn(await ui.find({ key: 'first-work' }))).toBe(true)
 
+	// arrows and the mouse only: no Button answers a letter or a digit, the open tab takes the focus first
+	const buttons = await ui.findAll({ type: 'Button' })
+	expect(buttons.filter(b => 'hotkey' in b.props).map(b => b.key)).toEqual([])
+	expect(buttons.filter(b => 'autoFocus' in b.props).map(b => b.key)).toEqual(['tab-accounts'])
+
 	await ui.press({ key: 'ren-work' })
 	const field = (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('rename-work-'))!
 	expect(field.props.value).toBe('work')

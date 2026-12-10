@@ -41,3 +41,23 @@ export function ago(at: number,now: number,clock: (ms: number,now: number) => st
 
 /** Text cut to `n` cells with an ellipsis. */
 export const cut = (s: string,n: number) => (s.length <= n ? s : `${s.slice(0,Math.max(0,n - 1))}…`)
+
+/**
+ * Where an arrow takes the focus: left and right along its row, up and down to the
+ * row above or below at the same column. The row holding `tab` wraps and is entered
+ * on `tab`. Null when the key is not ours to take.
+ */
+export function navStep(rows: string[][],cur: string,key: string,tab: string): string | null {
+	const r = rows.findIndex(x => x.includes(cur))
+	if (r < 0) return null
+	const row = rows[r]!
+	const c = row.indexOf(cur)
+	if (key === 'left' || key === 'right') {
+		const d = key === 'left' ? -1 : 1
+		if (row.includes(tab)) return row[(c + d + row.length) % row.length] ?? null
+		return row[c + d] ?? null
+	}
+	const to = rows[r + (key === 'up' ? -1 : 1)]
+	if (!to) return null
+	return to.includes(tab) ? tab : (to[Math.min(c,to.length - 1)] ?? null)
+}

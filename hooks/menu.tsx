@@ -10,6 +10,9 @@ import { ago,cut,fmtChars,fmtTokens,level,meter } from './ui'
 
 export const MENU_ID = 'claudia'
 
+/** The focusable keys the menu drew last, row by row, and which of them are Buttons: what the arrows walk. */
+export const NAV = { rows: [] as string[][],btns: new Set<string>() }
+
 type TextField = 'url' | 'endpoint' | 'modelsUrl' | 'balanceUrl' | 'balancePath'
 type JsonField = 'headers' | 'body' | 'modelMap'
 
@@ -97,12 +100,12 @@ const LAZY_TEXT: Record<string,string> = {
 	ultra: 'Also questions the request and pushes back on what the need does not justify.',
 }
 
-const TABS: [ClaudiaPage,string,string][] = [
-	['accounts','a','Accounts'],
-	['providers','p','Providers'],
-	['prompt','s','System prompt'],
-	['lazy','l','Lazy mode'],
-	['general','g','General'],
+const TABS: [ClaudiaPage,string][] = [
+	['accounts','Accounts'],
+	['providers','Providers'],
+	['prompt','System prompt'],
+	['lazy','Lazy mode'],
+	['general','General'],
 ]
 
 const THRESHOLDS = [80,85,90,95,98,100]
@@ -122,6 +125,13 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 	const using = view.providers.find(p => p.id === view.activeProv)
 	const paused = view.pausedUntil > now
 	const terminal = e.surface === 'terminal'
+	const rows: string[][] = []
+	const btns = new Set<string>()
+	/** One row of focus stops, in the order they are drawn. */
+	const stops = (keys: string[],btn = true) => {
+		rows.push(keys)
+		if (btn) for (const k of keys) btns.add(k)
+	}
 
 	// ---------- pieces ----------
 
@@ -157,23 +167,26 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 		</Text>
 	)
 
-	const pill = (key: string,label: string,on: boolean,onPress: () => Promise<void>,hotkey?: string,tone: string = C.accent) => (
-		<Button key={key} plain {...(hotkey ? { hotkey } : {})} onPress={onPress}>
+	const pill = (key: string,label: string,on: boolean,onPress: () => Promise<void>,tone: string = C.accent,focus = false) => (
+		<Button key={key} plain {...(focus ? { autoFocus: true as const } : {})} onPress={onPress}>
 			<Text {...(on ? { backgroundColor: tone,color: C.inverse,bold: true } : { color: C.dim })}>{` ${label} `}</Text>
 		</Button>
 	)
 
-	const pills = (name: string,options: readonly { value: string; label?: string }[],cur: string,pick: (v: string) => Promise<void>) => (
+	type Opt = { value: string; label?: string }
+	const pillKey = (name: string,v: string) => `${name}-${v || 'auto'}`
+
+	const pills = (name: string,options: readonly Opt[],cur: string,pick: (v: string) => Promise<void>) => (
 		<Box flexDirection="row" flexWrap="wrap" columnGap={1}>
-			{options.map(o => pill(`${name}-${o.value || 'auto'}`,o.label ?? o.value,o.value === cur,() => pick(o.value)))}
+			{options.map(o => pill(pillKey(name,o.value),o.label ?? o.value,o.value === cur,() => pick(o.value)))}
 		</Box>
 	)
 
-	/** A setting: its label (the hotkey presses it) and its value, in two columns. */
-	const setting = (key: string,hotkey: string,label: string,value: RenderChildren,onPress: () => Promise<void>) => (
+	/** A setting's two columns: its label, pressed to act, and its value. */
+	const line = (key: string,label: string,value: RenderChildren,onPress: () => Promise<void>) => (
 		<Box key={`row-${key}`} flexDirection="row">
 			<Box width={24} flexShrink={0}>
-				<Button key={key} hotkey={hotkey} plain onPress={onPress}>
+				<Button key={key} plain onPress={onPress}>
 					{label}
 				</Button>
 			</Box>
@@ -183,9 +196,21 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 		</Box>
 	)
 
-	const field = (key: string,label: string,value: string,placeholder: string,onSubmit: (v: string) => Promise<void>) => (
-		<Input key={`${key}-${seq}`} label={`${label.padEnd(15,' ')} `} value={value} placeholder={placeholder} onSubmit={v => void onSubmit(v)} />
-	)
+	const setting = (key: string,label: string,value: RenderChildren,onPress: () => Promise<void>) => {
+		stops([key])
+		return line(key,label,value,onPress)
+	}
+
+	/** A setting picked from pills: the label cycles, the arrows walk from it onto the pills. */
+	const choice = (key: string,label: string,name: string,options: readonly Opt[],cur: string,pick: (v: string) => Promise<void>,onPress: () => Promise<void>) => {
+		stops([key,...options.map(o => pillKey(name,o.value))])
+		return line(key,label,pills(name,options,cur,pick),onPress)
+	}
+
+	const field = (key: string,label: string,value: string,placeholder: string,onSubmit: (v: string) => Promise<void>) => {
+		stops([`${key}-${seq}`],false)
+		return <Input key={`${key}-${seq}`} label={`${label.padEnd(15,' ')} `} value={value} placeholder={placeholder} onSubmit={v => void onSubmit(v)} />
+	}
 
 	const bar = (pct: number,w: number,mark: number,tone: string) => (
 		<Text>
@@ -258,9 +283,10 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 			</Box>
 		)
 
+	stops(TABS.map(([key]) => `tab-${key}`))
 	const tabs = (
 		<Box flexDirection="row" flexWrap="wrap" columnGap={1} paddingX={1}>
-			{TABS.map(([key,hotkey,name]) => pill(`tab-${key}`,name,view.page === key,act.page(key),hotkey))}
+			{TABS.map(([key,name]) => pill(`tab-${key}`,name,view.page === key,act.page(key),C.accent,view.page === key))}
 		</Box>
 	)
 
@@ -272,6 +298,8 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 		const isActive = !using && (a.id === view.active || (view.active === null && (a.id === L.BASE || a.id === view.accounts[0]?.id)))
 		const isLight = s.overdrive && a.id === view.light && !isActive
 		const state = STATE[a.state] ?? { text: a.state,tone: C.dim }
+		if (a.id !== L.BASE) stops([`ren-${a.id}`,`rm-${a.id}`])
+		if (view.renaming === a.id) stops([`rename-${a.id}-${seq}`],false)
 		return (
 			<Box key={`acc-${a.id}`} flexDirection="column">
 				<Box flexDirection="row">
@@ -306,7 +334,6 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 						value={a.id}
 						placeholder="letters, digits, - . _"
 						submitLabel="rename"
-						autoFocus
 						onSubmit={v => void act.renameAccount(a.id,v)}
 					/>
 				)}
@@ -344,53 +371,35 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 			'CONNECT AN ACCOUNT',
 			dim('as many as you like'),
 			view.connect
-				? [
+				? (stops([`code-${seq}`],false),[
 						step('1','Authorize Claude in the browser that opened.'),
 						<Box flexDirection="row">
 							<Text color={C.dim}>{'     or open  '}</Text>
 							<Link href={view.connect.url} label="the sign-in page" />
 						</Box>,
 						step('2','Copy the code the page shows and paste it here:'),
-						<Input key={`code-${seq}`} label="     Code          " placeholder="paste the code, then Enter" submitLabel="connect" autoFocus onSubmit={v => void act.finishConnect(v)} />,
-						setting('cancel','x','Cancel',dim(`started ${ago(view.connect.startedAt,now,L.fmtClock)}`),act.cancelConnect),
-					]
+						<Input key={`code-${seq}`} label="     Code          " placeholder="paste the code, then Enter" submitLabel="connect" onSubmit={v => void act.finishConnect(v)} />,
+						setting('cancel','Cancel',dim(`started ${ago(view.connect.startedAt,now,L.fmtClock)}`),act.cancelConnect),
+					])
 				: [
-						setting('connect','c','Connect a Claude account',dim('opens the browser, like /login'),act.connectAccount),
+						setting('connect','Connect a Claude account',dim('opens the browser, like /login'),act.connectAccount),
 						field('org','Anthropic API key','','sk-ant-api03-…  or  name sk-ant-api03-…  · billed to its organization',act.addToken),
 						field('tok','Or paste a token','','sk-ant-oat01-…  or  name sk-ant-oat01-…',act.addToken),
-						setting('setup','w','Run claude setup-token',dim('in a new terminal window, then paste its token'),act.setupTokenWindow),
-						setting('tokens','8','Read the token files',dim(`${view.dir}/accounts`),act.reloadTokens),
+						setting('setup','Run claude setup-token',dim('in a new terminal window, then paste its token'),act.setupTokenWindow),
+						setting('tokens','Read the token files',dim(`${view.dir}/accounts`),act.reloadTokens),
 					],
 			view.connect !== null,
 		),
-		card('settings','SWITCHING',dim('1–7'),[
-			setting(
-				'mode',
-				'1',
-				'Mode',
-				pills('mode',[{ value: 'switch' },{ value: 'wait' },{ value: 'off',label: 'watch only' }],s.mode,v => act.setMode(v as L.Mode)),
-				act.cycleMode,
-			),
-			setting(
-				'order',
-				'2',
-				'Primary account',
-				connected.length
-					? pills('first',connected.map(a => ({ value: a.id,label: a.label })),connected[0]?.id ?? '',act.setFirst)
-					: dim('connect an account first'),
-				act.swapOrder,
-			),
-			setting(
-				'threshold',
-				'3',
-				'Switch at',
-				pills('th',THRESHOLDS.map(n => ({ value: String(n),label: `${n}%` })),String(s.threshold),v => act.setThreshold(Number(v))),
-				act.cycleThreshold,
-			),
-			setting('return','4','Return to primary',sw(s.returnToPrimary),act.toggleReturn),
-			setting('overdrive','5','Overdrive',connected.length >= 2 ? sw(s.overdrive) : <Text color={C.dim}>{s.overdrive ? '━━● on · needs two accounts' : '○━━ off · needs two accounts'}</Text>,act.toggleOverdrive),
-			setting('fire','6','Fire effect',sw(s.fire),act.toggleFire),
-			setting('auto','7','Continue on reset',sw(s.autoContinue),act.toggleAutoContinue),
+		card('settings','SWITCHING',dim(''),[
+			choice('mode','Mode','mode',[{ value: 'switch' },{ value: 'wait' },{ value: 'off',label: 'watch only' }],s.mode,v => act.setMode(v as L.Mode),act.cycleMode),
+			connected.length
+				? choice('order','Primary account','first',connected.map(a => ({ value: a.id,label: a.label })),connected[0]?.id ?? '',act.setFirst,act.swapOrder)
+				: setting('order','Primary account',dim('connect an account first'),act.swapOrder),
+			choice('threshold','Switch at','th',THRESHOLDS.map(n => ({ value: String(n),label: `${n}%` })),String(s.threshold),v => act.setThreshold(Number(v)),act.cycleThreshold),
+			setting('return','Return to primary',sw(s.returnToPrimary),act.toggleReturn),
+			setting('overdrive','Overdrive',connected.length >= 2 ? sw(s.overdrive) : <Text color={C.dim}>{s.overdrive ? '━━● on · needs two accounts' : '○━━ off · needs two accounts'}</Text>,act.toggleOverdrive),
+			setting('fire','Fire effect',sw(s.fire),act.toggleFire),
+			setting('auto','Continue on reset',sw(s.autoContinue),act.toggleAutoContinue),
 			field('cont','Continue text',s.continueText,'what is sent when a limit resets',act.setContinueText),
 		]),
 	]
@@ -406,7 +415,8 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 	const testTone = (t: string) => (t.startsWith('ok') ? C.ok : t.startsWith('failed') ? C.err : C.dim)
 
 	/** A dropdown in the settings' two columns. */
-	const choose = (key: string,label: string,options: { value: string; label?: string }[],value: string | undefined,onSelect: (v: string) => Promise<void>) => (
+	const choose = (key: string,label: string,options: Opt[],value: string | undefined,onSelect: (v: string) => Promise<void>) => (
+		stops([key],false),
 		<Box key={`row-${key}`} flexDirection="row">
 			<Box width={24} flexShrink={0}>
 				<Text color={C.text}>{`   ${label}`}</Text>
@@ -418,6 +428,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 	)
 
 	const provRow = (p: ClaudiaView['providers'][number]) => (
+		stops([`pick-${p.id}`]),
 		<Box key={`prow-${p.id}`} flexDirection="row">
 			<Button key={`pick-${p.id}`} plain onPress={() => act.selectProvider(p.id)}>
 				<Text color={p.id === view.activeProv ? C.accent : p.id === view.sel ? C.text : C.dim} bold={p.id === view.sel}>
@@ -459,6 +470,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 		),
 		card('add','ADD A PROVIDER',dim(`${CATALOG.length} known`),[
 			...GROUPS.map((g,i) => choose(['catalog','catalog-routers','catalog-local'][i]!,g,catalog(g),undefined,act.addFromCatalog)),
+			(stops([`add-${seq}`],false),null),
 			<Input key={`add-${seq}`} label="   Or paste            " placeholder='API key, or "url key" (Enter)' submitLabel="add" onSubmit={v => void act.addProvider(v)} />,
 		]),
 		...(sel
@@ -470,33 +482,39 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 							{sel.id === view.activeProv ? '● IN USE' : '○ not in use'}
 						</Text>,
 						[
-							setting('use','u','Send requests here',sw(sel.id === view.activeProv,['in use','off']),act.useProvider),
-							setting('test','y','Test the connection',<Text color={testTone(sel.tested)} wrap="truncate-end">{sel.tested || 'sends one tiny request'}</Text>,act.testProvider),
+							setting('use','Send requests here',sw(sel.id === view.activeProv,['in use','off']),act.useProvider),
+							setting('test','Test the connection',<Text color={testTone(sel.tested)} wrap="truncate-end">{sel.tested || 'sends one tiny request'}</Text>,act.testProvider),
 							field(`name-${sel.id}`,'Name',sel.id,'letters, digits, - . _',act.renameProvider),
-							setting('format','t','Format',pills('fmt',[{ value: 'anthropic' },{ value: 'openai' },{ value: 'responses' },{ value: 'gemini' }],sel.format,v => act.setChoice('format',v)),act.cycleFormat),
-							setting(
+							choice('format','Format','fmt',[{ value: 'anthropic' },{ value: 'openai' },{ value: 'responses' },{ value: 'gemini' }],sel.format,v => act.setChoice('format',v),act.cycleFormat),
+							choice(
 								'auth',
-								'k',
 								'Key header',
-								pills('auth',[{ value: 'bearer' },{ value: 'x-api-key' },{ value: 'api-key' },{ value: 'x-goog-api-key' },{ value: 'none' }],sel.auth,v => act.setChoice('auth',v)),
+								'auth',
+								[{ value: 'bearer' },{ value: 'x-api-key' },{ value: 'api-key' },{ value: 'x-goog-api-key' },{ value: 'none' }],
+								sel.auth,
+								v => act.setChoice('auth',v),
 								act.cycleAuth,
 							),
-							setting(
+							choice(
 								'mimic',
-								'r',
 								'Look like',
-								pills('mimic',[{ value: 'none',label: 'itself' },{ value: 'claude-code',label: 'Claude Code' },{ value: 'codex',label: 'Codex CLI' },{ value: 'openai-js',label: 'OpenAI SDK' }],sel.mimic,v => act.setChoice('mimic',v)),
+								'mimic',
+								[{ value: 'none',label: 'itself' },{ value: 'claude-code',label: 'Claude Code' },{ value: 'codex',label: 'Codex CLI' },{ value: 'openai-js',label: 'OpenAI SDK' }],
+								sel.mimic,
+								v => act.setChoice('mimic',v),
 								act.cycleMimic,
 							),
-							setting('stream','w','Stream from provider',sw(sel.stream),act.toggleStream),
-							setting(
+							setting('stream','Stream from provider',sw(sel.stream),act.toggleStream),
+							choice(
 								'sysas',
-								'j',
 								'System prompt as',
-								pills('sysas',[{ value: '',label: 'auto' },{ value: 'instructions' },{ value: 'developer',label: 'developer msg' }],sel.systemAs,v => act.setChoice('systemAs',v)),
+								'sysas',
+								[{ value: '',label: 'auto' },{ value: 'instructions' },{ value: 'developer',label: 'developer msg' }],
+								sel.systemAs,
+								v => act.setChoice('systemAs',v),
 								act.cycleSystemAs,
 							),
-							setting('balance','b','Refresh balance',<Text color={/\d/.test(sel.balance) ? C.ok : C.dim}>{sel.balance || '?'}</Text>,act.refreshBalance),
+							setting('balance','Refresh balance',<Text color={/\d/.test(sel.balance) ? C.ok : C.dim}>{sel.balance || '?'}</Text>,act.refreshBalance),
 						],
 						sel.id === view.activeProv,
 					),
@@ -518,7 +536,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 						field(`ua-${sel.id}`,'User-Agent',sel.userAgent,'empty: from "look like"',act.setUserAgent),
 					]),
 					card('models','MODELS',dim(`${sel.models} listed`),[
-						setting('models','f','Fetch models',dim(sel.models ? 'fetch again' : 'ask the provider for its list'),act.fetchModels),
+						setting('models','Fetch models',dim(sel.models ? 'fetch again' : 'ask the provider for its list'),act.fetchModels),
 						...(sel.modelList.length
 							? [
 									choose('main','Main model',pool(sel.model),sel.model,v => act.focusSlot('model').then(() => act.setModel(v))),
@@ -526,6 +544,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 									...(sel.modelList.length > MAX ? [dim(`   ${sel.modelList.length} models: the lists show ${MAX}, type a part of a name below to narrow them`)] : []),
 								]
 							: []),
+						(stops([`model-${sel.id}-${seq}`],false),null),
 						<Input
 							key={`model-${sel.id}-${seq}`}
 							label="   Main, by name        "
@@ -534,6 +553,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 							onInput={v => void act.focusSlot('model').then(() => act.filterModels(v))}
 							onSubmit={v => void act.focusSlot('model').then(() => act.setModel(v))}
 						/>,
+						(stops([`small-${sel.id}-${seq}`],false),null),
 						<Input
 							key={`small-${sel.id}-${seq}`}
 							label="   Small, by name       "
@@ -543,6 +563,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 							onSubmit={v => void act.focusSlot('smallModel').then(() => act.setModel(v))}
 						/>,
 						...view.matches.map(m => (
+							stops([`m-${m}`]),
 							<Button key={`m-${m}`} plain onPress={() => act.setModel(m)}>
 								<Text color={m === sel.model || m === sel.smallModel ? C.accent : C.text}>{`     ${view.slot === 'model' ? '▸' : '▹'} ${m}`}</Text>
 							</Button>
@@ -555,8 +576,8 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 						field(`body-${sel.id}`,'Body JSON',sel.body,'{"reasoning_effort": "high"}',v => act.setProvJson('body',v)),
 						field(`burl-${sel.id}`,'Balance URL',sel.balanceUrl,'empty: known hosts and relays',v => act.setProvText('balanceUrl',v)),
 						field(`bpath-${sel.id}`,'Balance path',sel.balancePath,'dot path in its JSON, e.g. data.balance',v => act.setProvText('balancePath',v)),
-						setting('remove','x','Remove provider',dim(sel.id),act.removeProvider),
-						setting('file','e','Open providers.json',dim('every option, read on each request'),act.openProviders),
+						setting('remove','Remove provider',dim(sel.id),act.removeProvider),
+						setting('file','Open providers.json',dim('every option, read on each request'),act.openProviders),
 					]),
 				]
 			: []),
@@ -570,9 +591,9 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 
 	const promptPage = (): RenderChildren[] => [
 		card('prompt','SYSTEM PROMPT',dim(`${view.dir}/system-prompt.md`),[
-			setting('pedit','d','Send the edited file',sw(s.promptEdit),act.togglePromptEdit),
-			setting('popen','o','Open the file',dim('in your editor'),act.openPrompt),
-			setting('pexport','y','Export again',dim('the old file becomes .bak'),act.exportPrompt),
+			setting('pedit','Send the edited file',sw(s.promptEdit),act.togglePromptEdit),
+			setting('popen','Open the file',dim('in your editor'),act.openPrompt),
+			setting('pexport','Export again',dim('the old file becomes .bak'),act.exportPrompt),
 			<Box flexDirection="row">
 				<Box width={24} flexShrink={0}>
 					{dim('   File')}
@@ -589,6 +610,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 				...(view.sections.length === 0
 					? [dim('The list fills after the first request of this session.')]
 					: view.sections.map(x => (
+							stops([`sec-${x.id}`]),
 							<Button key={`sec-${x.id}`} plain onPress={() => act.toggleSection(x.id)}>
 								<Text>
 									<Text color={x.off ? C.dim : C.accent}>{x.off ? '○ ' : '● '}</Text>
@@ -602,7 +624,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 								</Text>
 							</Button>
 						))),
-				setting('restore','c','Send every section',dim(`${s.promptOff.length} turned off`),act.restoreSections),
+				setting('restore','Send every section',dim(`${s.promptOff.length} turned off`),act.restoreSections),
 			],
 		),
 	]
@@ -622,28 +644,29 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 		card(
 			'lazy',
 			'LAZY MODE',
-			dim('1–4'),
+			dim(''),
 			[
+				(stops(['lv-off','lv-lite','lv-full','lv-ultra']),null),
 				<Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-					{pill('lv-off','off',s.lazy === 'off',() => act.setLazy('off'),'1',C.dim)}
-					{pill('lv-lite','lite',s.lazy === 'lite',() => act.setLazy('lite'),'2')}
-					{pill('lv-full','full',s.lazy === 'full',() => act.setLazy('full'),'3')}
-					{pill('lv-ultra','ultra',s.lazy === 'ultra',() => act.setLazy('ultra'),'4',C.warn)}
+					{pill('lv-off','off',s.lazy === 'off',() => act.setLazy('off'),C.dim)}
+					{pill('lv-lite','lite',s.lazy === 'lite',() => act.setLazy('lite'))}
+					{pill('lv-full','full',s.lazy === 'full',() => act.setLazy('full'))}
+					{pill('lv-ultra','ultra',s.lazy === 'ultra',() => act.setLazy('ultra'),C.warn)}
 				</Box>,
 				<Text color={s.lazy === 'off' ? C.dim : C.text} italic>
 					{`  ${LAZY_TEXT[s.lazy] ?? ''}`}
 				</Text>,
-				setting('lmap','m','Codebase map',sw(s.lazyMap),act.toggleLazyMap),
-				setting('lsub','v','Rules for subagents',sw(s.lazySubagents),act.toggleLazySubagents),
+				setting('lmap','Codebase map',sw(s.lazyMap),act.toggleLazyMap),
+				setting('lsub','Rules for subagents',sw(s.lazySubagents),act.toggleLazySubagents),
 				dim('Saying "normal mode" alone also turns it off.'),
 			],
 			s.lazy !== 'off',
 		),
 		card('skills','SKILLS',dim('start one in this conversation'),[
-			setting('sk-review','r','Review',dim('the current change: bugs, safety, load, tests, lean'),() => act.runSkill('review')),
-			setting('sk-audit','t','Audit',dim('the whole repo, ranked'),() => act.runSkill('audit')),
-			setting('sk-debt','d','Debt',dim('every shortcut: comment as a ledger'),() => act.runSkill('debt')),
-			setting('sk-help','h','Help',dim('levels, skills and commands'),() => act.runSkill('help')),
+			setting('sk-review','Review',dim('the current change: bugs, safety, load, tests, lean'),() => act.runSkill('review')),
+			setting('sk-audit','Audit',dim('the whole repo, ranked'),() => act.runSkill('audit')),
+			setting('sk-debt','Debt',dim('every shortcut: comment as a ledger'),() => act.runSkill('debt')),
+			setting('sk-help','Help',dim('levels, skills and commands'),() => act.runSkill('help')),
 		]),
 		card('session','THIS SESSION',dim(''),[
 			<Box flexDirection="row" columnGap={1}>
@@ -656,7 +679,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 				<Text color={C.dim}>{'  context '}</Text>
 				{bar(st.contextPct,Math.max(10,inner - 16),-1,toneOf(st.contextPct))}
 			</Box>,
-			setting('copy','c','Copy as Markdown',dim('for a note or a PR'),() => act.copyStats(e.surface)),
+			setting('copy','Copy as Markdown',dim('for a note or a PR'),() => act.copyStats(e.surface)),
 		]),
 	]
 
@@ -664,10 +687,10 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 
 	const generalPage = (): RenderChildren[] => [
 		card('general','GENERAL',dim(''),[
-			setting('gband','b','Band above the prompt',sw(s.band,['shown','hidden']),act.toggleBand),
-			setting('gstatus','t','Status line row',sw(s.statusLine,['shown','hidden']),act.toggleStatusLine),
-			setting('gtoast','o','Toasts',sw(s.toasts),act.toggleToasts),
-			setting('gfolder','f','Data folder',dim(view.dir),act.openFolder),
+			setting('gband','Band above the prompt',sw(s.band,['shown','hidden']),act.toggleBand),
+			setting('gstatus','Status line row',sw(s.statusLine,['shown','hidden']),act.toggleStatusLine),
+			setting('gtoast','Toasts',sw(s.toasts),act.toggleToasts),
+			setting('gfolder','Data folder',dim(view.dir),act.openFolder),
 		]),
 		card('about','ABOUT',dim(''),[
 			dim('Colors come from your Claude Code theme: change it with /theme and Claudia follows.'),
@@ -688,6 +711,8 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 						: accountsPage()
 
 	const fresh = now - view.lastEventAt < 15_000
+	NAV.rows = rows
+	NAV.btns = btns
 
 	return (
 		<Box flexDirection="column">
@@ -705,7 +730,7 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 				<Text color={C.dim}>{view.lastEventAt > 0 ? ago(view.lastEventAt,now,L.fmtClock) : ''}</Text>
 			</Box>
 			<Text color={C.dim} wrap="truncate-end">
-				{'  a p s l g pages · keys act · scroll for more · esc closes'}
+				{'  ↑↓ rows · ←→ along a row, tabs open as you go · enter or click acts · esc closes'}
 			</Text>
 		</Box>
 	)
