@@ -106,6 +106,8 @@ export type ClaudiaView = {
 	promptInfo: string
 	/** a browser sign-in waiting for its code */
 	connect: { url: string; startedAt: number } | null
+	/** the account whose name is being edited */
+	renaming: string | null
 	sections: ClaudiaSectionView[]
 	stats: ClaudiaStats
 }

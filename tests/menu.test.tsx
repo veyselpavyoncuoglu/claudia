@@ -392,3 +392,67 @@ test('an organization connects with its API key, checked before it is saved',asy
 	expect(isOn(await ui.find({ key: 'first-team' }))).toBe(true)
 	await ui.unmount()
 })
+
+test('accounts are renamed in place: file, order and primary go with them',async ($,on) => {
+	mock.clock(on)
+	mock.store(on)
+	mock.env(on,{ CLAUDIA_HOME: '/home/me/.claudia' })
+	const T1 = 'sk-ant-oat01-' + '1'.repeat(40)
+	const T2 = 'sk-ant-oat01-' + '2'.repeat(40)
+	const files: Record<string,string> = { '/home/me/.claudia/ultra.txt': `${T2}\n` }
+	const norm = (k: string) => k.replace(/\\/g,'/').replace(/^[A-Za-z]:/,'')
+	const key = (path: string) => Object.keys(files).find(k => norm(k) === norm(path)) ?? path
+	const at = (end: string) => Object.entries(files).find(([k]) => norm(k).endsWith(end))?.[1]
+	on('fs.exists',($,e) => ({ value: key(e.path) in files }))
+	on('fs.read',($,e) => (key(e.path) in files ? { value: files[key(e.path)]! } : { deny: 'ENOENT' }))
+	on('fs.write',($,e) => {
+		files[key(e.path)] = e.text
+		return { value: undefined }
+	})
+	on('fs.remove',($,e) => {
+		delete files[key(e.path)]
+		return { value: undefined }
+	})
+	on('fs.rename',($,e) => {
+		files[key(e.to)] = files[key(e.from)]!
+		delete files[key(e.from)]
+		return { value: undefined }
+	})
+	on('fs.list',($,e) => {
+		const dir = norm(e.path).replace(/\/+$/,'')
+		const names = Object.keys(files)
+			.map(norm)
+			.filter(k => k.startsWith(`${dir}/`))
+			.map(k => ({ name: k.slice(dir.length + 1),kind: 'file' as const,size: 1,mtimeMs: 0,isLink: false }))
+		return { value: names }
+	})
+	on('session.id',() => ({ value: 'sid' }))
+	on('ui.toast',() => ({ value: undefined }))
+	on('ui.invalidate',() => ({ value: undefined }))
+
+	const ui = await $.ui.mount({ ...PANE,surface: 'terminal' })
+	await ui.input({ key: 'tok-0',text: `work ${T1}` })
+	await ui.press({ key: 'first-work' })
+	expect(isOn(await ui.find({ key: 'first-work' }))).toBe(true)
+
+	await ui.press({ key: 'ren-work' })
+	const field = (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('rename-work-'))!
+	expect(field.props.value).toBe('work')
+	await ui.input({ key: field.key!,text: 'Home Max' })
+	expect(at('/.claudia/accounts/home-max.txt')).toBe(`${T1}\n`)
+	expect(at('/.claudia/accounts/work.txt')).toBe(undefined)
+	expect(isOn(await ui.find({ key: 'first-home-max' }))).toBe(true)
+	expect(await ui.find({ key: 'first-work' })).toBe(undefined)
+
+	await ui.press({ key: 'ren-ultra' })
+	const f2 = (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('rename-ultra-'))!
+	await ui.input({ key: f2.key!,text: 'home-max' })
+	expect((await ui.find({ type: 'Text',text: /is taken/ }))?.text).toContain('HOME-MAX is taken')
+	const f3 = (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('rename-ultra-'))!
+	await ui.input({ key: f3.key!,text: 'max-2' })
+	expect(at('/.claudia/accounts/max-2.txt')).toBe(`${T2}\n`)
+	expect(at('/.claudia/ultra.txt')).toBe(undefined)
+	expect(isOn(await ui.find({ key: 'first-home-max' }))).toBe(true)
+	expect((await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('first-')).map(b => b.key)).toEqual(['first-home-max','first-max-2'])
+	await ui.unmount()
+})

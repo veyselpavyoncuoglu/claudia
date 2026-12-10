@@ -52,6 +52,7 @@ const INITIAL_VIEW: ClaudiaView = {
 	dir: '',
 	promptInfo: '',
 	connect: null,
+	renaming: null,
 	sections: [],
 	stats: { cost: 0,context: 0,contextPct: 0,turns: 0,busyMs: 0 },
 }
@@ -102,6 +103,8 @@ type Runtime = {
 	secs: Omit<ClaudiaSectionView,'off'>[]
 	/** a browser sign-in waiting for its code */
 	login: O.Pending | null
+	/** the account whose name is being edited */
+	renaming: string | null
 	turnStart: number
 	turns: number
 	busyMs: number
@@ -148,6 +151,7 @@ const rt: Runtime = {
 	exporting: false,
 	secs: [],
 	login: null,
+	renaming: null,
 	turnStart: 0,
 	turns: 0,
 	busyMs: 0,
@@ -424,6 +428,7 @@ function buildView(now: number): ClaudiaView {
 		dir: rt.dir,
 		promptInfo: rt.promptInfo,
 		connect: rt.login ? { url: rt.login.url,startedAt: rt.login.startedAt } : null,
+		renaming: rt.renaming,
 		sections: rt.secs.map(x => ({ ...x,off: rt.settings.promptOff.includes(x.id) })),
 		stats: { cost: rt.cost,context: rt.context,contextPct: rt.contextPct,turns: rt.turns,busyMs: rt.busyMs },
 	}
@@ -902,6 +907,42 @@ async function connectOrg($: EngineInterface,name: string,key: string) {
 	}
 }
 
+/** A new name for an account: its file moves, and its place in the order, its readings and its role go with it. */
+async function renameAccount($: EngineInterface,old: string,text: string) {
+	await ready($)
+	rt.addSeq++
+	const id = L.accountId(text)
+	const token = rt.tokens[old]
+	if (!token || !id || id === old) {
+		rt.renaming = null
+		return publish($)
+	}
+	if (rt.tokens[id] !== undefined || id === L.BASE) {
+		event($,`${L.label(id)} is taken: pick another name.`,false)
+		return publish($)
+	}
+	const to = join(accountsDir(),`${id}.txt`)
+	const inFolder = join(accountsDir(),`${old}.txt`)
+	if (await $.fs.exists(inFolder)) await $.fs.rename(inFolder,to)
+	else {
+		// an older ultra.txt or pro.txt moves into the accounts folder under its new name
+		await $.fs.write(to,`${token}\n`)
+		const legacy = join(rt.dir,`${old}.txt`)
+		if (await $.fs.exists(legacy)) await $.fs.remove(legacy)
+	}
+	const swap = (x: string) => (x === old ? id : x)
+	if (rt.usage[old]) {
+		rt.usage[id] = rt.usage[old]!
+		delete rt.usage[old]
+		await $.store.set('usage',rt.usage)
+	}
+	if (rt.active === old) rt.active = id
+	if (rt.lightActive === old) rt.lightActive = id
+	rt.renaming = null
+	await loadTokens($)
+	await changeSettings($,s => void (s.order = (s.order.includes(old) ? s.order : accounts()).map(swap)),`Renamed ${L.label(old)} to ${L.label(id)}.`)
+}
+
 async function removeAccount($: EngineInterface,id: string) {
 	await ready($)
 	for (const path of [join(accountsDir(),`${id}.txt`),join(rt.dir,`${id}.txt`)]) if (await $.fs.exists(path)) await $.fs.remove(path)
@@ -1233,6 +1274,12 @@ function makeActions($: EngineInterface): MenuActions {
 		},
 		addToken: (text: string) => addToken($,text),
 		removeAccount: (id: string) => removeAccount($,id),
+		startRename: async (id: string) => {
+			rt.renaming = rt.renaming === id ? null : id
+			rt.addSeq++
+			await publish($)
+		},
+		renameAccount: (id: string,text: string) => renameAccount($,id,text),
 		connectAccount: () => connectAccount($),
 		finishConnect: (text: string) => finishConnect($,text),
 		cancelConnect: async () => {

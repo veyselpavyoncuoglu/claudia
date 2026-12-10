@@ -115,7 +115,7 @@ Connect as many Claude accounts as you like on the Accounts page (`a`):
 - **Or paste a token**: `sk-ant-oat01-…`, or `name sk-ant-oat01-…` to name it.
 - **Run claude setup-token** (`w`): the official command in a new terminal window, if the browser sign-in can't finish.
 
-Tokens live in `~/.claudia/accounts/<name>.txt`, one per account (older `~/.claudia/ultra.txt` and `pro.txt` are still read). **Primary account** lists only connected accounts; `✕ remove` disconnects one.
+Tokens live in `~/.claudia/accounts/<name>.txt`, one per account (older `~/.claudia/ultra.txt` and `pro.txt` are still read). **Primary account** lists only connected accounts. `✎ rename` gives an account a new name (its file, place in the order and readings go with it), `✕ remove` disconnects it.
 
 - Each request goes on the first account in priority order that is under the threshold (95% by default), and back to the primary when it resets. The 5-hour and weekly windows count the same.
 - When every account is full Claudia waits for the first reset, then sends "continue" by itself.

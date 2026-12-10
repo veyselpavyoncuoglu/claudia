@@ -28,6 +28,8 @@ export type MenuActions = {
 	setContinueText: (text: string) => Promise<void>
 	addToken: (text: string) => Promise<void>
 	removeAccount: (id: string) => Promise<void>
+	startRename: (id: string) => Promise<void>
+	renameAccount: (id: string,text: string) => Promise<void>
 	connectAccount: () => Promise<void>
 	finishConnect: (text: string) => Promise<void>
 	cancelConnect: () => Promise<void>
@@ -287,11 +289,27 @@ export function renderMenu($: EngineInterface,e: RenderEvent,view: ClaudiaView,a
 						</Text>
 					</Box>
 					{a.id === L.BASE ? null : (
-						<Button key={`rm-${a.id}`} plain onPress={() => act.removeAccount(a.id)}>
-							<Text color={C.dim}>✕ remove</Text>
-						</Button>
+						<Box flexDirection="row" columnGap={2}>
+							<Button key={`ren-${a.id}`} plain onPress={() => act.startRename(a.id)}>
+								<Text color={view.renaming === a.id ? C.accent : C.dim}>✎ rename</Text>
+							</Button>
+							<Button key={`rm-${a.id}`} plain onPress={() => act.removeAccount(a.id)}>
+								<Text color={C.dim}>✕ remove</Text>
+							</Button>
+						</Box>
 					)}
 				</Box>
+				{view.renaming === a.id && (
+					<Input
+						key={`rename-${a.id}-${seq}`}
+						label="    New name     "
+						value={a.id}
+						placeholder="letters, digits, - . _"
+						submitLabel="rename"
+						autoFocus
+						onSubmit={v => void act.renameAccount(a.id,v)}
+					/>
+				)}
 				{a.windows.map(w => (
 					<Box key={`w-${a.id}-${w.name}`} flexDirection="row">
 						<Text color={C.dim}>{`    ${L.windowLabel(w.name).padEnd(4)}`}</Text>
